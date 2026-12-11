@@ -38,6 +38,7 @@ enable_dcf = off
 agent_backup_open = 0
 enable_xalarm_event_check = off                                #enable dedicated xalarm event thread, POWER_OFF(1003)/PANIC(1007)/KERNEL_REBOOT(1009)/LINK(1016) are handled
 xalarm_node_map = ''                                           #format: nodeId:cna;nodeId:cna, used to map xalarm payload(cna/scna) to CM node
+xalarm_lib_path = libxalarm.so                               #dlopen path/name of libxalarm; absolute path or library name; takes effect after cm_agent restart
 voting_disk_path = ''
 disk_timeout = 200
 agent_rhb_interval = 1000                                     # the heatbeat of cma to cma broadcast interval, unit is ms

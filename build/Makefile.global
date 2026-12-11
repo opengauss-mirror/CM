@@ -168,6 +168,9 @@ else
     COMPILE_MACRO += -DENABLE_LIBPQ
 endif
 
+# xalarm/sysSentry: always built; enable/disable only via cm_agent.conf at runtime (dlopen).
+COMPILE_MACRO += -DENABLE_XALARMD
+
 ifeq ($(ENABLE_MULTIPLE_NODES), ON)
     COMPILE_MACRO += -DENABLE_MULTIPLE_NODES
     DIST_PATH = $(PROJECT_SOURCE_DIR)/distribute

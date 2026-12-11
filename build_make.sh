@@ -34,7 +34,8 @@ export COMPILE_TIME=$(date "+%Y-%m-%d %H:%M:%S")
 
 function help() {
     echo "$0 [-m {release|debug|memcheck|cov}] [-3rd \${THIRD_BINARY_PATH}] [-o \${OUTPUT_PATH}] [--pkg] [--single]
-        default: $0 -m ${VERSION_MODE} -3rd \"${THIRD}\" -o \"${OUT_PATH}\""
+        default: $0 -m ${VERSION_MODE} -3rd \"${THIRD}\" -o \"${OUT_PATH}\"
+  note: xalarm/sysSentry support is always built; enable via cm_agent.conf at runtime (dlopen libxalarm)."
 }
 
 function build_dcc() {
@@ -237,6 +238,7 @@ function build_cm() {
     libpq=[${LIBPQ}]
     krb=[${KRB}]
     multiple_nodes=[${MULTIPLE_NODES}]
+    xalarm=[always built, runtime dlopen when enabled in conf]
     make_def=[${MAKE_DEF}]
     tmp_build_dir=[${TMP_BUILD_DIR}]
     pkg_name=[${PKG_NAME}]

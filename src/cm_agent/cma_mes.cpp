@@ -29,6 +29,10 @@
 #include "cm_rhb.h"
 #include "cm_cipher.h"
 #include "cma_global_params.h"
+#ifdef ENABLE_XALARMD
+#include "cma_status_check.h"
+#include "cma_xalarm_dl.h"
+#endif
 
 #define AGENT_RHB_PORT_INC (2)
 #define AGENT_RHB_MSG_BUFF_POOL_NUM (1)
@@ -393,10 +397,6 @@ static void checkMesSslCertExpire()
     write_runlog(LOG, "check mes ssl cert expire time done.\n");
 }
 
-#ifdef ENABLE_XALARMD
-#include "cma_xalarm_event_compat.h"
-#endif
-
 void CmaRhbUnInit()
 {
     g_exitFlag = true;
@@ -406,12 +406,9 @@ void CmaRhbUnInit()
     write_runlog(LOG, "Got exit, Rhb UnInit is done!\n");
 
 #ifdef ENABLE_XALARMD
-    // unRegister xalarm
-    if (g_xalarmEventRegister != NULL) {
-        CmaXalarmUnregisterEvent(&g_xalarmEventRegister);
-        g_xalarmEventRegister = NULL;
-        write_runlog(LOG, "xalarm panic/reboot event unregister done.\n");
-    }
+    /* Wake blocked get_event, join event thread, then unload libxalarm. */
+    CmaStopXalarmEventThread();
+    CmaXalarmDlFini();
 #endif
 }
 

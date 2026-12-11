@@ -172,6 +172,8 @@ extern char g_enableLogCompress[BOOL_STR_MAX_LEN];
 #ifdef ENABLE_XALARMD
 struct alarm_register;
 extern struct alarm_register *g_xalarmEventRegister;
+/* Path or name of libxalarm for dlopen, similar to openGauss ubs_mem_path. Default: libxalarm.so */
+extern char g_xalarmLibPath[MAX_PATH_LEN];
 #endif
 extern char g_enableVtable[BOOL_STR_MAX_LEN];
 extern char instance_maintance_path[MAX_PATH_LEN];

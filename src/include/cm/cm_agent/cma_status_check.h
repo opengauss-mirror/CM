@@ -73,17 +73,13 @@ void *VotingDiskMain(void *arg);
 bool ShouldKillPrimaryOnDnPingAllFailed(void);
 
 #ifdef ENABLE_XALARMD
-#ifdef __cplusplus
-extern "C" {
-#endif
-#include <xalarm/register_xalarm.h>
-#ifdef __cplusplus
-}
-#endif
+#include "cma_xalarm_abi.h"
 /*
  * Handle xalarm call back
  */
- void CreateXalarmEventCheckThread(void);
+void CreateXalarmEventCheckThread(void);
+/* Wake blocked get_event if needed, then join event thread. Call before CmaXalarmDlFini. */
+void CmaStopXalarmEventThread(void);
 #endif
 
 #endif

@@ -42,17 +42,12 @@
 #include "cma_coordinator.h"
 #endif
 #ifdef ENABLE_XALARMD
-#ifdef __cplusplus
-extern "C" {
-#endif
-#include <xalarm/register_xalarm.h>
-#ifdef __cplusplus
-}
-#endif
 #include "cjson/cJSON.h"
 #include "cma_xalarm_event_compat.h"
 #include "cma_ub_fence.h"
 struct alarm_register *g_xalarmEventRegister = NULL;
+static pthread_t g_xalarmEventThread;
+static volatile bool g_xalarmEventThreadCreated = false;
 static const uint32 XALARM_TYPE_OCCUR = 1;
 static const uint32 XALARM_TYPE_RECOVER = 2;
 static const uint32 XALARM_REBOOT_EVENT_ID = 1003;
@@ -2409,13 +2404,9 @@ static void ReportXalarmEventAck(int alarmId, const char *alarmDesc, unsigned lo
         return;
     }
 
-    /* New libxalarm: len must equal strlen(pucParas) and <= 8191. Legacy: two-parameter API. */
-#ifdef CM_XALARM_REPORT_EVENT_HAS_LEN
+    /* New libxalarm ABI: len must equal strlen(pucParas) and <= 8191. */
     size_t payloadLen = strlen(ackBuf);
     int rptRet = xalarm_report_event((unsigned short)ackId, ackBuf, payloadLen);
-#else
-    int rptRet = xalarm_report_event((unsigned short)ackId, ackBuf);
-#endif
     if (rptRet != 0) {
         write_runlog(WARNING, "xalarm_report_event ack failed, ret=%d errno=%d ackId=%u srcAlarmId=%d res=%lu.\n",
             rptRet, errno, ackId, alarmId, res);
@@ -2728,56 +2719,122 @@ static void HandleXalarmEvent(struct alarm_info *param)
     }
 }
 
+static void FillXalarmEventIdFilter(struct alarm_subscription_info *idFilter)
+{
+    uint32 filterIdx = 0;
+    idFilter->id_list[filterIdx++] = (int)XALARM_REBOOT_EVENT_ID;
+    idFilter->id_list[filterIdx++] = (int)XALARM_PANIC_EVENT_ID;
+    idFilter->id_list[filterIdx++] = (int)XALARM_KERNEL_REBOOT_EVENT_ID;
+    idFilter->id_list[filterIdx++] = (int)XALARM_LINK_EVENT_ID;
+    idFilter->len = filterIdx;
+}
+
+static int RegisterXalarmEventOnce(struct alarm_register **reg, struct alarm_subscription_info idFilter)
+{
+    int regRet = xalarm_register_event(reg, idFilter);
+    if (regRet < 0) {
+        write_runlog(ERROR, "xalarm_register_event failed, ret=%d.\n", regRet);
+        return regRet;
+    }
+    write_runlog(LOG, "xalarm event register success (event API).\n");
+    return regRet;
+}
+
+static void PollXalarmEvents(struct alarm_register *reg)
+{
+    struct alarm_msg msg;
+    while (!g_shutdownRequest && !g_exitFlag) {
+        errno_t rc = memset_s(&msg, sizeof(msg), 0, sizeof(msg));
+        securec_check_errno(rc, (void)rc);
+        int getRet = xalarm_get_event(&msg, reg);
+        if (getRet < 0) {
+            write_runlog(WARNING, "xalarm_get_event failed, ret=%d errno=%d.\n", getRet, errno);
+            break;
+        }
+        struct alarm_info info;
+        CmaXalarmMsgToAlarmInfo(&msg, &info);
+        HandleXalarmEvent(&info);
+    }
+}
+
+static void UnregisterXalarmEventIfNeeded(struct alarm_register **reg, int *regRet)
+{
+    if (g_xalarmEventRegister == *reg && *reg != NULL) {
+        CmaXalarmUnregisterEvent(reg);
+        g_xalarmEventRegister = NULL;
+        *regRet = -1;
+    }
+}
+
+static void CleanupXalarmEventRegister(struct alarm_register **reg)
+{
+    if (reg == NULL || *reg == NULL) {
+        return;
+    }
+    if (g_xalarmEventRegister == *reg) {
+        g_xalarmEventRegister = NULL;
+    }
+    CmaXalarmUnregisterEvent(reg);
+}
+
+/*
+ * Close register fd so blocked xalarm_get_event()/recv can return.
+ * Actual unregister/free stays in the event thread.
+ */
+static void WakeXalarmEventPoll(void)
+{
+    struct alarm_register *reg = g_xalarmEventRegister;
+    if (reg == NULL) {
+        return;
+    }
+    int fd = reg->register_fd;
+    if (fd >= 0) {
+        reg->register_fd = -1;
+        (void)close(fd);
+    }
+}
+
+void CmaStopXalarmEventThread(void)
+{
+    if (!g_xalarmEventThreadCreated) {
+        return;
+    }
+    WakeXalarmEventPoll();
+    (void)pthread_join(g_xalarmEventThread, NULL);
+    g_xalarmEventThreadCreated = false;
+    write_runlog(LOG, "xalarm event check thread joined.\n");
+}
+
 static void *XalarmEventCheckMain(void *arg)
 {
     (void)arg;
     int regRet = -1;
     struct alarm_register *reg = NULL;
     write_runlog(LOG, "xalarm event check thread start.\n");
-    struct alarm_subscription_info idFilter = {0};
-    uint32 filterIdx = 0;
-    idFilter.id_list[filterIdx++] = (int)XALARM_REBOOT_EVENT_ID;
-    idFilter.id_list[filterIdx++] = (int)XALARM_PANIC_EVENT_ID;
-    idFilter.id_list[filterIdx++] = (int)XALARM_KERNEL_REBOOT_EVENT_ID;
-    idFilter.id_list[filterIdx++] = (int)XALARM_LINK_EVENT_ID;
-    idFilter.len = (int)filterIdx;
+    if (!CmaXalarmDlInit() || !CmaXalarmDlReady()) {
+        write_runlog(ERROR, "libxalarm new ABI is unavailable, xalarm event thread exit.\n");
+        return NULL;
+    }
 
+    struct alarm_subscription_info idFilter = {0};
+    FillXalarmEventIdFilter(&idFilter);
     while (!g_shutdownRequest && !g_exitFlag) {
         if (regRet < 0) {
-            regRet = xalarm_register_event(&reg, idFilter);
+            regRet = RegisterXalarmEventOnce(&reg, idFilter);
             if (regRet < 0) {
-                write_runlog(ERROR, "xalarm_register_event failed, ret=%d.\n", regRet);
                 cm_sleep(SHUTDOWN_SLEEP_TIME);
                 continue;
             }
-            write_runlog(LOG, "xalarm event register success (event API).\n");
         }
         g_xalarmEventRegister = reg;
-
-        struct alarm_msg msg;
-        while (!g_shutdownRequest && !g_exitFlag) {
-            errno_t rc = memset_s(&msg, sizeof(msg), 0, sizeof(msg));
-            securec_check_errno(rc, (void)rc);
-            int getRet = xalarm_get_event(&msg, reg);
-            if (getRet < 0) {
-                write_runlog(WARNING, "xalarm_get_event failed, ret=%d errno=%d.\n",
-                    getRet, errno);
-                break;
-            }
-            struct alarm_info info;
-            CmaXalarmMsgToAlarmInfo(&msg, &info);
-            HandleXalarmEvent(&info);
-        }
-        if (g_xalarmEventRegister == reg && reg != NULL) {
-            CmaXalarmUnregisterEvent(&reg);
-            g_xalarmEventRegister = NULL;
-            regRet = -1;
-        }
+        PollXalarmEvents(reg);
+        UnregisterXalarmEventIfNeeded(&reg, &regRet);
         if (g_shutdownRequest || g_exitFlag) {
             break;
         }
         cm_sleep(1);
     }
+    CleanupXalarmEventRegister(&reg);
     write_runlog(LOG, "xalarm event check thread exit.\n");
     return NULL;
 }
@@ -2804,10 +2861,10 @@ void CreateXalarmEventCheckThread(void)
         write_runlog(ERROR, "xalarm event check enabled, but xalarm_node_map is invalid.\n");
         return;
     }
-    pthread_t threadId;
-    if (pthread_create(&threadId, NULL, XalarmEventCheckMain, NULL) != 0) {
+    if (pthread_create(&g_xalarmEventThread, NULL, XalarmEventCheckMain, NULL) != 0) {
         write_runlog(ERROR, "failed to create xalarm event check thread.\n");
         return;
     }
+    g_xalarmEventThreadCreated = true;
 }
 #endif

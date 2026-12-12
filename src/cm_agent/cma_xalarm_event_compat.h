@@ -8,7 +8,7 @@
  *
  * Map struct alarm_msg (xalarm_get_event) to struct alarm_info so existing
  * xalarm_get* / HandleXalarm* logic can stay unchanged.
- * See openEuler sysSentry doc: xalarm_register_event / xalarm_get_event.
+ * Uses local new-ABI definitions + runtime dlopen wrappers.
  * -------------------------------------------------------------------------
  */
 #ifndef CMA_XALARM_EVENT_COMPAT_H
@@ -16,38 +16,20 @@
 
 #ifdef ENABLE_XALARMD
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
-#include <xalarm/register_xalarm.h>
-
-/*
- * Legacy libxalarm headers: void xalarm_unregister_event(struct alarm_register *r);
- * New sysSentry libxalarm:   void xalarm_unregister_event(struct alarm_register **r);
- * ptr_var must be an lvalue of type struct alarm_register * (e.g. local reg or g_xalarmEventRegister).
- */
-static inline void CmaXalarmUnregisterEvent(struct alarm_register **register_holder)
-{
-    if (register_holder == NULL) {
-        return;
-    }
-#ifndef CM_XALARM_LEGACY_REGISTER_ABI
-    (void)xalarm_unregister_event(register_holder);
-#else
-    (void)xalarm_unregister_event(*register_holder);
-#endif
-}
-
-#ifdef __cplusplus
-}
-#endif
-
+#include "cma_xalarm_dl.h"
 #include "securec.h"
 
 #ifdef __cplusplus
 extern "C" {
 #endif
+
+static inline void CmaXalarmUnregisterEvent(struct alarm_register **register_holder)
+{
+    if (register_holder == NULL) {
+        return;
+    }
+    xalarm_unregister_event(register_holder);
+}
 
 /**
  * Copy fields from alarm_msg into alarm_info for use with xalarm_getid() etc.

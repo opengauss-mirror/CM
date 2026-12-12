@@ -32,9 +32,8 @@ if (ENABLE_KRB)
     list(APPEND CMA_LINK_LIBS ${KRB_LIBS} gssrpc_gauss)
 endif ()
 
-if (ENABLE_XALARMD)
-    list(APPEND CMA_LINK_LIBS xalarm)
-endif ()
+# xalarm: always compiled; load system libxalarm.so via dlopen when feature enabled.
+# Do not link -lxalarm at build time.
 
 link_directories(${CMA_LIB_PATHS})
 

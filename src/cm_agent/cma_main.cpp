@@ -48,6 +48,9 @@
 #include "cma_connect.h"
 #include "cma_status_check.h"
 #include "cma_mes.h"
+#ifdef ENABLE_XALARMD
+#include "cma_xalarm_dl.h"
+#endif
 #ifdef ENABLE_MULTIPLE_NODES
 #include "cma_gtm.h"
 #include "cma_coordinator.h"
@@ -1407,6 +1410,9 @@ void GetAgentConfigEx()
         (void)fprintf(stderr, "get_config_param() get voting_disk_path fail.\n");
     }
     canonicalize_path(g_votingDiskPath);
+#ifdef ENABLE_XALARMD
+    CmaXalarmLoadLibPathConfig(configDir);
+#endif
     g_diskTimeout = get_uint32_value_from_config(configDir, "disk_timeout", 200);
     log_max_size = get_int_value_from_config(configDir, "log_max_size", 10240);
     log_saved_days = get_uint32_value_from_config(configDir, "log_saved_days", 90);

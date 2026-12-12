@@ -36,6 +36,7 @@ const char *g_cmaParamInfo[] = {
     "agent_check_interval|int|0,2147483647|NULL|NULL|",
     "enable_xalarm_event_check|bool|0,0|NULL|NULL|",
     "xalarm_node_map|string|0,0|NULL|NULL|",
+    "xalarm_lib_path|string|0,0|NULL|NULL|",
     "enable_log_compress|bool|0,0|NULL|NULL|",
     "enable_ssl|bool|0,0|NULL|NULL|",
     "ssl_cert_expire_alert_threshold|int|7,180|NULL|NULL|",

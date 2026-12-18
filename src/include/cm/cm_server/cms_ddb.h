@@ -47,6 +47,7 @@ void SetStaticPrimaryRole(const uint32 groupIndex, const int staticPrimaryIndex)
 int SetReplaceCnStatusToDdb(void);
 status_t GetNodeReadOnlyStatusFromDdb();
 void SetNodeReadOnlyStatusToDdb();
+void *DdbKeepAliveMain(void *arg);
 
 status_t TryDdbGet(const char *key, char *value, int32 maxSize, int32 tryTimes, int32 logLevel = ERROR);
 uint64 GetTimeMinus(const struct timeval checkEnd, const struct timeval checkBegin);

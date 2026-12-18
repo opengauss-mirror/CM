@@ -2096,3 +2096,73 @@ status_t TryDdbGet(const char *key, char *value, int32 maxSize, int32 tryTimes, 
     }
     return st;
 }
+
+/*
+ * CMS primary periodically writes a keepalive key so DCC/gstor SCN (dbtime)
+ * keeps advancing when enable_transaction_read_only is off.
+ */
+static const uint32 DDB_KEEPALIVE_INTERVAL = 10;
+
+static bool CanDoDdbKeepAlive(void)
+{
+    if (g_HA_status == NULL || g_HA_status->local_role != CM_SERVER_PRIMARY) {
+        return false;
+    }
+    if (g_dbType != DB_DCC) {
+        return false;
+    }
+    if (pw == NULL || pw->pw_name == NULL) {
+        return false;
+    }
+    return true;
+}
+
+static status_t WriteDdbKeepAlive(void)
+{
+    char key[MAX_PATH_LEN] = {0};
+    char value[MAX_PATH_LEN] = {0};
+    uint32 keyLen = 0;
+    uint32 valueLen = 0;
+    static uint64 keepAliveSeq = 0;
+
+    errno_t rc = snprintf_s(key, MAX_PATH_LEN, MAX_PATH_LEN - 1, "/%s/CMServer/DdbKeepAlive", pw->pw_name);
+    securec_check_intval(rc, (void)rc);
+
+    keepAliveSeq++;
+    rc = snprintf_s(value, MAX_PATH_LEN, MAX_PATH_LEN - 1, "%llu", (unsigned long long)keepAliveSeq);
+    securec_check_intval(rc, (void)rc);
+
+    if (GetValidatedKvLens(key, value, &keyLen, &valueLen) != 0) {
+        write_runlog(ERROR, "[DdbKeepAlive] invalid key/value length, key=%s value=%s.\n", key, value);
+        return CM_ERROR;
+    }
+
+    status_t st = SetKV2Ddb(key, keyLen, value, valueLen, NULL);
+    if (st != CM_SUCCESS) {
+        write_runlog(WARNING, "[DdbKeepAlive] set key=%s value=%s failed.\n", key, value);
+        return st;
+    }
+    write_runlog(DEBUG1, "[DdbKeepAlive] set key=%s value=%s success.\n", key, value);
+    return CM_SUCCESS;
+}
+
+void *DdbKeepAliveMain(void *arg)
+{
+    (void)arg;
+    thread_name = "DdbKeepAlive";
+    pthread_t threadId = pthread_self();
+    write_runlog(LOG, "DDB keepalive thread start, threadid %lu.\n", threadId);
+
+    for (;;) {
+        if (got_stop == 1) {
+            break;
+        }
+        if (!CanDoDdbKeepAlive()) {
+            cm_sleep(DDB_KEEPALIVE_INTERVAL);
+            continue;
+        }
+        (void)WriteDdbKeepAlive();
+        cm_sleep(DDB_KEEPALIVE_INTERVAL);
+    }
+    return NULL;
+}

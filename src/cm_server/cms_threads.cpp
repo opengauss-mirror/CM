@@ -24,6 +24,7 @@
 #include "cms_az.h"
 #include "cms_cluster_switchover.h"
 #include "cms_disk_check.h"
+#include "cms_ddb.h"
 #include "cms_monitor_main.h"
 #include "cms_phony_dead_check.h"
 #include "cms_sync_dynamic_info.h"
@@ -120,6 +121,21 @@ static void CreateStorageThresholdCheckThread()
 
     if ((err = pthread_create(&thr_id, NULL, StorageDetectMain, NULL)) != 0) {
         write_runlog(ERROR, "Failed to create a new thread: error %d\n", err);
+    }
+}
+
+/**
+ * @brief Create a DDB keepalive thread on CMS primary.
+ *
+ * Keeps DCC/gstor SCN advancing independently of enable_transaction_read_only.
+ */
+static void CreateDdbKeepAliveThread()
+{
+    int err;
+    pthread_t thrId;
+
+    if ((err = pthread_create(&thrId, NULL, DdbKeepAliveMain, NULL)) != 0) {
+        write_runlog(ERROR, "Failed to create DDB keepalive thread: error %d\n", err);
     }
 }
 
@@ -500,6 +516,9 @@ status_t CmsCreateThreads()
 
     /* Data disk storage threshold check */
     CreateStorageThresholdCheckThread();
+
+    /* DCC SCN keepalive, decoupled from enable_transaction_read_only */
+    CreateDdbKeepAliveThread();
 
     CreateDealPhonyAlarmThread();
     CreateDealGlobalBarrierThread();
